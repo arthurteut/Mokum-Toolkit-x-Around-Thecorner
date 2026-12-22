@@ -1293,7 +1293,7 @@ window.HeatSketch = (function () {
   }
   function growSheet(d) { const r = bgRect(d); if (!r || d.walls !== "none") return; d.room.w = Math.max(d.room.w, Math.round(r.x + r.w)); d.room.d = Math.max(d.room.d, Math.round(r.y + r.h)); }
   function readImage(file) {
-    /* imaginea e redesenată pe un canvas (cel mult 2700 px) și ținută ca data URL în plan_docs; o ținem sub ~700 KB
+    /* imaginea e redesenată pe un canvas (cel mult 3600 px) și ținută ca data URL în plan_docs; o ținem sub ~700 KB
        (rândul trece prin realtime, care taie peste 1 MB, și se încarcă la fiecare deschidere a paginii) */
     return new Promise((resolve, reject) => {
       const url = URL.createObjectURL(file); const img = new Image();
@@ -1304,8 +1304,8 @@ window.HeatSketch = (function () {
           const cv = document.createElement("canvas"); cv.width = w; cv.height = h; const g = cv.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); g.drawImage(img, 0, 0, w, h);
           return { src: cv.toDataURL(type, q), w, h };
         };
-        const LIMIT = 700000;
-        let im = enc(2700, "image/png"); if (im.src.length > LIMIT) im = enc(2700, "image/jpeg", 0.85); if (im.src.length > LIMIT) im = enc(1600, "image/jpeg", 0.8);
+        const LIMIT = 700000, MAX = 3600;   // un A3 scanat la 300 dpi (3508 × 4961) încape, un releveu decupat la 300 dpi (sub 3600 px) rămâne la pixelii lui
+        let im = enc(MAX, "image/png"); if (im.src.length > LIMIT) im = enc(MAX, "image/jpeg", 0.85); if (im.src.length > LIMIT) im = enc(1600, "image/jpeg", 0.8);
         resolve(im);
       };
       img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("imagine")); };

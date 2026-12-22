@@ -162,7 +162,7 @@ sau avize. Nu cere nimic nou în Supabase.
 **Planul sau releveul pe fundal.** Din panoul „Fundal: plan sau releveu” se
 încarcă o imagine (PNG/JPG; un PDF se face întâi imagine) care se vede sub
 obiecte, cu transparență reglabilă. Imaginea e redesenată în browser la cel
-mult 2000 px și ținută sub ~700 KB (PNG, altfel JPEG), ca data URL în
+mult 3600 px și ținută sub ~700 KB (PNG, altfel JPEG), ca data URL în
 `plan_docs`, coll `sketchbg`, același id ca schița; în schiță rămâne doar
 `bg: { w, h, scale, x, y, opacity, name }` (pixeli, mm/pixel, poziția în mm).
 „Calibrează scara”: două clicuri pe capetele unei cote cunoscute din plan și
