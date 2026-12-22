@@ -86,6 +86,33 @@ const server = http.createServer((req, res) => {
   await pg.locator("#b-schite").screenshot({ path: path.join(HERE, "shot-sketch.png") });
   await pg.evaluate((k) => { const r = window.__fake.rows.get(k); r.data = Object.assign({}, r.data, { name: "Bucătăria lui Alex", updatedBy: "22222222-2222-4333-8444-555555555555", updatedAt: Date.now() }); window.__fake.rows.set(k, r); window.__fake.emit("UPDATE", r); }, tplKey);
   await pg.waitForTimeout(400); console.log("realtime sketch:", await t("#sk-tabs .sk-tab.on"), "| log entries:", await pg.evaluate(() => window.__fake.rows.get("settings/log").data.entries.filter((e) => e.block === "schite").map((e) => e.kind).join(",")));
+  /* fundal: planul spațiului ca imagine sub obiecte, calibrare după o cotă, pereți opriți, mutare, export, scoatere, actualizare live */
+  const PLAN_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAZAAAAEsCAAAAADI3LoeAAAB2ElEQVR42u3YQQrAIAwAwab4/y/HD+hFJAScPba3DGnFyE+d+o0AiIAAERAgAgJEQIAIiIAAERAgAgJEQICoS2P1MMylprQhPlkCAkRA3jplbY8AulXYEJ8sAQEiIEAEBIiACAgQAQEiIEAEBIiACAgQAQEiIEAEBIiACAgQAQEiIEAEBIiACAgQAQEiIEAEBIiACAgQAQEiIEAEBIiACAgQAQEiIEAEBIiACAgQAQEiIEAEBIiACAgQAQEiIEAEBIiAABEQAQEiIEAEBIiAABEQAQEiIEAEBIiAABEQAQEiIEAEBIiAABEQAQEiIEAEBIiAABEQAQEiIEAEBIiAABEQAQEiIEAEBIiAABEQAQEiIEAEBIiAABEQAQEiIEAEBIiAABEQAQEiIEAEBIiAABEQIAIiIEAEBIiAABEQIAIiIEAEBIiAABEQIAIiIEAEBIiAABEQIAIiIEAEBIiAABEQIAIiIEAEBIiAABEQIAIiIEAEBIiAABEQIAIiIEAEBIiAABEQIAIiIEAEBIiAABEQIAIiIEAEBIiAABEQIAICxAh6NfavwnRsiIAAERAgOi3SDGyIgAARECACAkRAnm55/e7ivai0Ie1zdeIfIiBABASIgABRdRO8/Ahcu+TUTwAAAABJRU5ErkJggg==", "base64");
+  const bgKey = "sketchbg/" + tplKey.split("/")[1];
+  const bgOf = () => pg.evaluate((k) => { const d = window.__fake.rows.get(k).data; return d.bg ? { w: d.bg.w, h: d.bg.h, scale: d.bg.scale, x: d.bg.x, y: d.bg.y, op: d.bg.opacity } : null; }, tplKey);
+  await pg.setInputFiles("#sk-bg-file", { name: "releveu.png", mimeType: "image/png", buffer: PLAN_PNG }); await pg.waitForTimeout(900);
+  console.log("bg added:", await cnt("#sk-svg image.sk-bg"), "| meta:", JSON.stringify(await bgOf()), "| stored image:", await pg.evaluate((k) => { const r = window.__fake.rows.get(k); return r ? r.data.src.slice(0, 22) + " " + r.data.w + "x" + r.data.h : "lipsă"; }, bgKey), "| panel:", (await t("#sk-bg .hint")).slice(0, 70));
+  const scale0 = (await bgOf()).scale;
+  await pg.click("#sk-bg-cal"); await pg.locator("#sk-svg").scrollIntoViewIfNeeded(); await pg.waitForTimeout(500);   // butonul e în panou; pânza revine la vedere
+  const sb = await pg.locator("#sk-svg").boundingBox(); const k0 = await pg.evaluate(() => { const s = document.getElementById("sk-svg"), vb = s.viewBox.baseVal, r = s.getBoundingClientRect(); return Math.min(r.width / vb.width, r.height / vb.height); });
+  await pg.mouse.click(sb.x + sb.width * 0.3, sb.y + sb.height * 0.5); await pg.mouse.click(sb.x + sb.width * 0.3 + 200, sb.y + sb.height * 0.5); await pg.waitForTimeout(200);
+  console.log("calib points:", await cnt("#sk-svg circle.sk-cal-pt"), "| hint:", (await t("#sk-bg .sk-cal-hint")).slice(0, 60));
+  await pg.fill("#sk-cal-dist", "4.42"); await pg.click("#sk-cal-ok"); await pg.waitForTimeout(400);
+  const bg1 = await bgOf(); const expect1 = scale0 * 4420 / (200 / k0);
+  console.log("calibrated: scale", bg1 && bg1.scale, "| așteptat ~", expect1.toFixed(3), "| ok:", !!bg1 && Math.abs(bg1.scale - expect1) / expect1 < 0.02, "| panel:", (await t("#sk-bg .hint")).slice(0, 90));
+  await pg.click("#sk-room summary"); await pg.uncheck("#sk-walls"); await pg.waitForTimeout(400);
+  console.log("walls off:", await pg.evaluate((k) => { const d = window.__fake.rows.get(k).data; return d.walls + " · foaia " + d.room.w + "x" + d.room.d + " · planul " + Math.round(d.bg.w * d.bg.scale) + "x" + Math.round(d.bg.h * d.bg.scale); }, tplKey), "| wall rect:", await cnt('#sk-svg rect[stroke-width="90"]'), "| summary:", (await t("#sk-room summary")).slice(0, 24));
+  await pg.click("#sk-bg-move"); await pg.click("#sk-zout"); await pg.click("#sk-zout"); await pg.locator("#sk-svg").scrollIntoViewIfNeeded(); await pg.waitForTimeout(500);
+  const sb2 = await pg.locator("#sk-svg").boundingBox();   // după două micșorări colțul pânzei e gol: de acolo tragem planul
+  await pg.mouse.move(sb2.x + 30, sb2.y + sb2.height - 30); await pg.mouse.down(); await pg.mouse.move(sb2.x + 150, sb2.y + sb2.height - 30, { steps: 6 }); await pg.mouse.up(); await pg.waitForTimeout(400);
+  console.log("bg moved (x era", bg1 && bg1.x, "):", JSON.stringify(await bgOf()), "| move btn:", await t("#sk-bg-move"));
+  const [dl2] = await Promise.all([pg.waitForEvent("download", { timeout: 8000 }).catch((e) => ({ suggestedFilename: () => "EROARE " + e.message })), pg.click("#sk-png")]);
+  console.log("png with bg:", dl2.suggestedFilename());
+  await pg.click("#sk-bg-del"); await pg.click("#sk-bg-del"); await pg.waitForTimeout(900);
+  console.log("bg removed:", await cnt("#sk-svg image.sk-bg"), "| meta:", JSON.stringify(await bgOf()), "| row deleted:", await pg.evaluate((k) => !window.__fake.rows.has(k), bgKey));
+  await pg.evaluate((k) => { const id = k.split("/")[1]; const r = window.__fake.rows.get(k); r.data = Object.assign({}, r.data, { bg: { w: 1, h: 1, scale: 2000, x: 500, y: 500, opacity: 0.5 }, updatedAt: Date.now() }); window.__fake.rows.set(k, r);
+    const row = { coll: "sketchbg", id, data: { src: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", w: 1, h: 1 } }; window.__fake.rows.set("sketchbg/" + id, row); window.__fake.emit("UPDATE", r); window.__fake.emit("INSERT", row); }, tplKey);
+  await pg.waitForTimeout(500); console.log("realtime bg:", await cnt("#sk-svg image.sk-bg"), "| opacity:", await pg.getAttribute("#sk-svg image.sk-bg", "opacity"), "| size:", await pg.getAttribute("#sk-svg image.sk-bg", "width"));
   console.log("scrollWidth:", await pg.evaluate(() => document.documentElement.scrollWidth));
   await pg.screenshot({ path: path.join(HERE, "shot-app.png") });
   // activitate: semnalul din pagină (HB_MS scurtat în test) și panoul administratorului

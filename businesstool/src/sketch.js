@@ -1,6 +1,7 @@
 /* Heat · plan de afaceri: schițe la scară ale spațiului (bucătărie, sală, depozit).
    Modul de sine stătător, montat de part3.js în blocul „schite” (secțiunea Operațiuni).
-   Datele stau în colecția `sketches` (un document pe schiță: încăperea în mm, obiectele cu cote și poziții),
+   Datele stau în colecția `sketches` (un document pe schiță: încăperea în mm, obiectele cu cote și poziții; opțional
+   `bg`, planul sau releveul pus pe fundal la scară, cu imaginea ca data URL în colecția `sketchbg`, același id),
    adică în același tabel `plan_docs` ca restul planului. Desenul e SVG cu viewBox în milimetri:
    obiectele se trag cu mouse-ul sau cu degetul, se rotesc, se cotează; schița se exportă PNG. */
 window.HeatSketch = (function () {
@@ -72,6 +73,8 @@ window.HeatSketch = (function () {
   const docs = {}, views = {}, dirty = {}, saveT = {};
   let cur = null, sel = null, full = false, filter = "oferta", query = "", pendingDraw = false;
   let drag = null, pinch = null; const pointers = new Map();
+  const bgs = {};                      // id schiță -> imaginea de fundal (data URL sau cale), din colecția `sketchbg`
+  let mode = null, calib = [];         // mode: null | "calib" (două puncte + distanța reală) | "movebg" (tragi planul)
   let snap = 50; try { const s = parseInt(localStorage.getItem("heat-sk-snap"), 10); if (!isNaN(s)) snap = s; } catch (e) { /* fără memorie */ }
 
   /* ── utilitare ── */
@@ -129,22 +132,26 @@ window.HeatSketch = (function () {
     try { localStorage.setItem("heat-sk-cur", id); } catch (e) { /* */ }
   }
   function duplicateSketch() {
-    const d = doc(); if (!d || !canWrite()) return;
+    const d = doc(); const from = cur; if (!d || !canWrite()) return;
     const id = newId(); const c = clone(d); c.name = d.name + " (copie)"; c.items.forEach((it) => { it.id = newId(); }); c.createdAt = Date.now(); c.createdBy = ctx.uid || "";
+    if (c.bg && bgs[from]) { bgs[id] = bgs[from]; ctx.db.doc("sketchbg/" + id).set({ src: bgs[from], w: c.bg.w, h: c.bg.h, updatedAt: Date.now(), updatedBy: ctx.uid || "" }).catch(() => {}); }
     docs[id] = c; cur = id; sel = null; save(id, true); ctx.logNow("schiță duplicată"); draw();
   }
   function deleteSketch() {
     const id = cur; if (!id || !canWrite()) return;
-    clearTimeout(saveT[id]); delete saveT[id];
+    clearTimeout(saveT[id]); delete saveT[id]; mode = null; calib = [];
     ctx.db.doc("sketches/" + id).delete().then(() => { ctx.logNow("schiță ștearsă"); ctx.toast("Schiță ștearsă"); }).catch(ctx.fail);
-    delete docs[id]; const rest = ids(); cur = rest.length ? rest[rest.length - 1] : null; sel = null; draw();
+    if (bgs[id] || (docs[id] && docs[id].bg)) ctx.db.doc("sketchbg/" + id).delete().catch(() => {});
+    delete docs[id]; delete bgs[id]; const rest = ids(); cur = rest.length ? rest[rest.length - 1] : null; sel = null; draw();
   }
   function selectSketch(id) { if (!docs[id]) return; cur = id; sel = null; try { localStorage.setItem("heat-sk-cur", id); } catch (e) { /* */ } draw(); }
 
   /* ── vedere (viewBox în mm) ── */
+  function titleFs(r) { return clampN(Math.round(Math.max(r.w, r.d) / 30), 200, 900); }
   function bounds(d, extra) {
-    const r = d.room; let x0 = -950, y0 = -1000, x1 = r.w + 450, y1 = r.d + 450;
+    const r = d.room; let x0 = -950, y0 = Math.min(-1000, -(titleFs(r) + 560)), x1 = r.w + 450, y1 = r.d + 450;
     d.items.forEach((it) => { x0 = Math.min(x0, it.x - 200); y0 = Math.min(y0, it.y - 200); x1 = Math.max(x1, it.x + ew(it) + 200); y1 = Math.max(y1, it.y + ed(it) + 200); });
+    const b = bgRect(d); if (b) { x0 = Math.min(x0, b.x - 200); y0 = Math.min(y0, b.y - 200); x1 = Math.max(x1, b.x + b.w + 200); y1 = Math.max(y1, b.y + b.h + 200); }
     return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 + (extra || 0) };
   }
   function view() { const d = doc(); if (!d) return null; if (!views[cur]) { views[cur] = bounds(d); sizeCanvas(views[cur]); } return views[cur]; }
@@ -210,20 +217,120 @@ window.HeatSketch = (function () {
   }
   function renderCanvas() {
     const d = doc(); if (!ui || !d) return;
-    const svg = ui.svg, r = d.room; svg.textContent = "";
+    const svg = ui.svg, r = d.room, walls = d.walls !== "none"; svg.textContent = "";
     svg.appendChild(sv("rect", { x: 0, y: 0, width: r.w, height: r.d, fill: PAPER }));
     const grid = sv("g", { "shape-rendering": "crispEdges" });
     for (let x = 500; x < r.w; x += 500) grid.appendChild(sv("line", { x1: x, y1: 0, x2: x, y2: r.d, stroke: x % 1000 ? GRID : GRID2, "stroke-width": x % 1000 ? 6 : 10 }));
     for (let y = 500; y < r.d; y += 500) grid.appendChild(sv("line", { x1: 0, y1: y, x2: r.w, y2: y, stroke: y % 1000 ? GRID : GRID2, "stroke-width": y % 1000 ? 6 : 10 }));
     svg.appendChild(grid);
-    svg.appendChild(sv("rect", { x: 0, y: 0, width: r.w, height: r.d, fill: "none", stroke: INK, "stroke-width": 90 }));
-    svg.appendChild(dim(0, -400, r.w, -400, fmtM(r.w), false));
-    svg.appendChild(dim(-400, 0, -400, r.d, fmtM(r.d), true));
-    svg.appendChild(txt(0, -640, trunc(d.name, 40), { "font-size": 200, "font-weight": 800, "font-style": "italic", fill: RED, "font-family": FONT_D }));
-    svg.appendChild(txt(r.w, -640, fmtArea(r), { "font-size": 170, "font-weight": 800, "text-anchor": "end", fill: SOFT, "font-family": FONT_D }));
+    const br = bgRect(d);
+    if (br) {
+      if (bgs[cur]) svg.appendChild(sv("image", { class: "sk-bg", href: bgs[cur], x: br.x, y: br.y, width: br.w, height: br.h, opacity: d.bg.opacity == null ? 0.85 : d.bg.opacity, preserveAspectRatio: "none", style: "pointer-events:none" }));
+      else { svg.appendChild(sv("rect", { x: br.x, y: br.y, width: br.w, height: br.h, fill: "none", stroke: SOFT, "stroke-width": 20, "stroke-dasharray": "120 80" })); svg.appendChild(txt(br.x + br.w / 2, br.y + br.h / 2 - titleFs(r) * 0.4, "Imaginea planului lipsește.", { "font-size": titleFs(r), "font-weight": 800, "text-anchor": "middle", fill: SOFT })); svg.appendChild(txt(br.x + br.w / 2, br.y + br.h / 2 + titleFs(r) * 0.9, "Încarc-o din panoul „Fundal” (aceeași imagine, " + d.bg.w + " × " + d.bg.h + " px) și scara rămâne.", { "font-size": Math.round(titleFs(r) * 0.75), "text-anchor": "middle", fill: SOFT })); }
+    }
+    if (walls) {
+      svg.appendChild(sv("rect", { x: 0, y: 0, width: r.w, height: r.d, fill: "none", stroke: INK, "stroke-width": 90 }));
+      svg.appendChild(dim(0, -400, r.w, -400, fmtM(r.w), false));
+      svg.appendChild(dim(-400, 0, -400, r.d, fmtM(r.d), true));
+      svg.appendChild(txt(r.w, -640, fmtArea(r), { "font-size": Math.round(titleFs(r) * 0.85), "font-weight": 800, "text-anchor": "end", fill: SOFT, "font-family": FONT_D }));
+    } else svg.appendChild(sv("rect", { x: 0, y: 0, width: r.w, height: r.d, fill: "none", stroke: GRID2, "stroke-width": 12 }));
+    svg.appendChild(txt(0, -640, trunc(d.name, 40), { "font-size": titleFs(r), "font-weight": 800, "font-style": "italic", fill: RED, "font-family": FONT_D }));
     d.items.forEach((it, i) => svg.appendChild(itemNode(it, i)));
-    svg.setAttribute("aria-label", "Schița " + d.name + ": " + d.items.length + " obiecte într-o încăpere de " + fmtArea(r));
+    if (mode === "calib") {
+      if (calib.length === 2) svg.appendChild(sv("line", { x1: calib[0].x, y1: calib[0].y, x2: calib[1].x, y2: calib[1].y, stroke: YELLOW, "stroke-width": 30, "stroke-dasharray": "80 50" }));
+      calib.forEach((p, i) => { svg.appendChild(sv("circle", { class: "sk-cal-pt", cx: p.x, cy: p.y, r: 90, fill: YELLOW, stroke: INK, "stroke-width": 20 })); svg.appendChild(txt(p.x, p.y + 40, String(i + 1), { "font-size": 110, "font-weight": 800, "text-anchor": "middle" })); });
+    }
+    svg.setAttribute("aria-label", "Schița " + d.name + ": " + d.items.length + " obiecte" + (walls ? " într-o încăpere de " + fmtArea(r) : (d.bg ? " peste planul spațiului" : "")));
     applyView();
+  }
+
+  /* ── fundalul: planul sau releveul ca imagine sub obiecte, pus la scară ── */
+  function bgRect(d) { const b = d && d.bg; return b && b.w ? { x: b.x || 0, y: b.y || 0, w: b.w * b.scale, h: b.h * b.scale } : null; }
+  function setMode(m) {
+    mode = mode === m ? null : m; calib = [];
+    if (ui) { ui.svg.style.touchAction = (full || mode) ? "none" : "pan-y"; ui.svg.style.cursor = mode ? "crosshair" : ""; if (mode && !full) { try { ui.svg.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (e) { /* */ } } }
+    renderCanvas(); renderBg();
+  }
+  function growSheet(d) { const r = bgRect(d); if (!r || d.walls !== "none") return; d.room.w = Math.max(d.room.w, Math.round(r.x + r.w)); d.room.d = Math.max(d.room.d, Math.round(r.y + r.h)); }
+  function readImage(file) {
+    /* imaginea e redesenată pe un canvas (cel mult 2700 px) și ținută ca data URL în plan_docs; o ținem sub ~700 KB
+       (rândul trece prin realtime, care taie peste 1 MB, și se încarcă la fiecare deschidere a paginii) */
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file); const img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        const enc = (max, type, q) => {
+          const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight)); const w = Math.max(1, Math.round(img.naturalWidth * k)), h = Math.max(1, Math.round(img.naturalHeight * k));
+          const cv = document.createElement("canvas"); cv.width = w; cv.height = h; const g = cv.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); g.drawImage(img, 0, 0, w, h);
+          return { src: cv.toDataURL(type, q), w, h };
+        };
+        const LIMIT = 700000;
+        let im = enc(2700, "image/png"); if (im.src.length > LIMIT) im = enc(2700, "image/jpeg", 0.85); if (im.src.length > LIMIT) im = enc(1600, "image/jpeg", 0.8);
+        resolve(im);
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("imagine")); };
+      img.src = url;
+    });
+  }
+  function setBgFile(file) {
+    const d = doc(); const id = cur; if (!d || !file || !canWrite()) return;
+    readImage(file).then((im) => {
+      if (im.src.length > 900000) { ctx.toast("Imaginea e prea mare: micșoreaz-o și încearcă din nou"); return; }
+      bgs[id] = im.src;
+      const same = d.bg && d.bg.w === im.w && d.bg.h === im.h;   // aceeași imagine pusă din nou: scara și poziția rămân
+      if (!same) d.bg = { w: im.w, h: im.h, scale: Math.max(0.1, Math.round((d.room.w / im.w) * 100) / 100), x: 0, y: 0, opacity: 0.85 };   // la început lățimea imaginii = lățimea foii; apoi se calibrează
+      d.bg.name = (file.name || "plan").slice(0, 60);
+      ctx.db.doc("sketchbg/" + id).set({ src: im.src, w: im.w, h: im.h, updatedAt: Date.now(), updatedBy: ctx.uid || "" })
+        .then(() => { growSheet(d); save(id, true); ctx.toast(same ? "Fundal pus, la scara deja setată." : "Fundal pus. Calibrează scara după o cotă cunoscută."); if (cur === id) { fit(); renderCanvas(); renderBg(); renderRoom(); } }).catch(ctx.fail);
+    }).catch(() => ctx.toast("Nu am putut citi imaginea"));
+  }
+  function removeBg() { const d = doc(); if (!d || !canWrite()) return; delete d.bg; delete bgs[cur]; mode = null; calib = []; ctx.db.doc("sketchbg/" + cur).delete().catch(() => {}); save(cur, true); fit(); renderCanvas(); renderBg(); }
+  function applyCalib(realM) {
+    const d = doc(); const b = d && d.bg; if (!b || calib.length < 2) return;
+    const pxDist = Math.hypot(calib[1].x - calib[0].x, calib[1].y - calib[0].y) / b.scale;   // în pixeli de imagine
+    if (!(realM > 0) || pxDist < 1) { ctx.toast("Alege două puncte diferite și o distanță mai mare decât 0"); return; }
+    const p0 = { x: (calib[0].x - b.x) / b.scale, y: (calib[0].y - b.y) / b.scale };   // primul punct rămâne pe loc
+    b.scale = Math.round(realM * 1000 / pxDist * 1000) / 1000; b.x = Math.round(calib[0].x - p0.x * b.scale); b.y = Math.round(calib[0].y - p0.y * b.scale);
+    growSheet(d); mode = null; calib = []; save(cur, true); fit(); renderCanvas(); renderBg(); renderRoom();
+    if (ui) { ui.svg.style.touchAction = full ? "none" : "pan-y"; ui.svg.style.cursor = ""; }
+    ctx.toast("Scară pusă: planul are " + fmtM(b.w * b.scale) + " × " + fmtM(b.h * b.scale));
+  }
+  function fileButton(cls, label) {
+    const lab = el("label", cls + " sk-file", label); const inp = el("input"); inp.type = "file"; inp.id = "sk-bg-file"; inp.accept = "image/*"; inp.setAttribute("aria-label", label);
+    inp.addEventListener("change", () => { if (inp.files && inp.files[0]) setBgFile(inp.files[0]); }); lab.appendChild(inp); return lab;
+  }
+  function renderBg() {
+    if (!ui) return; const box = ui.bg; box.textContent = ""; const d = doc(); if (!d) return; const b = d.bg;
+    box.appendChild(el("h4", "", "Fundal: plan sau releveu"));
+    if (!b) {
+      if (!canWrite()) { box.appendChild(el("p", "hint", "Fără plan pe fundal.")); return; }
+      box.appendChild(el("p", "hint", "Pune sub obiecte o imagine cu planul spațiului (releveul, schița arhitectului, o poză a planului), apoi calibrează scara după o cotă pe care o știi."));
+      box.appendChild(fileButton("btn ghost", "Încarcă imaginea planului"));
+      return;
+    }
+    const r = bgRect(d);
+    box.appendChild(el("p", "hint", (b.name || "imagine") + " · " + b.w + " × " + b.h + " px · pe schiță " + fmtM(r.w) + " × " + fmtM(r.h) + " · " + (Math.round(b.scale * 100) / 100) + " mm/pixel" + (bgs[cur] ? "" : " · imaginea lipsește: încarc-o din nou")));
+    const f = el("div", "field"); const l = el("label", "", "Cât de vizibil e planul"); l.htmlFor = "sk-bg-op"; const op = el("input"); op.type = "range"; op.id = "sk-bg-op"; op.min = "0.15"; op.max = "1"; op.step = "0.05"; op.value = b.opacity == null ? 0.85 : b.opacity; if (!canWrite()) op.disabled = true;
+    op.addEventListener("input", () => { b.opacity = parseFloat(op.value); const im = ui.svg.querySelector("image.sk-bg"); if (im) im.setAttribute("opacity", b.opacity); save(cur); }); f.appendChild(l); f.appendChild(op); box.appendChild(f);
+    if (!canWrite()) return;
+    if (mode === "calib") {
+      box.appendChild(el("p", "hint sk-cal-hint", calib.length < 2 ? "Apasă pe schiță două puncte între care știi distanța reală (de exemplu capetele unei cote din plan). Puncte alese: " + calib.length + " din 2." : "Scrie distanța reală dintre cele două puncte, în metri."));
+      if (calib.length >= 2) {
+        const row = el("div", "sk-cal"); const inp = el("input"); inp.type = "number"; inp.id = "sk-cal-dist"; inp.step = "0.01"; inp.min = "0.05"; inp.placeholder = "ex. 4.42"; inp.inputMode = "decimal"; inp.setAttribute("aria-label", "Distanța reală în metri");
+        const ok = el("button", "btn yellow", "Aplică"); ok.type = "button"; ok.id = "sk-cal-ok"; ok.addEventListener("click", () => applyCalib(parseFloat(String(inp.value).replace(",", "."))));
+        inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); ok.click(); } });
+        row.appendChild(inp); row.appendChild(el("span", "hint", "m")); row.appendChild(ok); box.appendChild(row); setTimeout(() => inp.focus(), 0);
+      }
+      const cancel = el("button", "linkish", "Renunță"); cancel.type = "button"; cancel.id = "sk-cal-cancel"; cancel.addEventListener("click", () => setMode(null)); box.appendChild(cancel);
+      return;
+    }
+    const acts = el("div", "tool-actions sk-acts");
+    const cal = el("button", "btn ghost", "Calibrează scara"); cal.type = "button"; cal.id = "sk-bg-cal"; cal.addEventListener("click", () => setMode("calib")); acts.appendChild(cal);
+    const mv = el("button", "btn ghost" + (mode === "movebg" ? " on" : ""), mode === "movebg" ? "Gata cu mutatul" : "Mută planul"); mv.type = "button"; mv.id = "sk-bg-move"; mv.addEventListener("click", () => setMode("movebg")); acts.appendChild(mv);
+    acts.appendChild(fileButton("linkish", "Altă imagine"));
+    const del = el("button", "linkish danger", "Scoate planul"); del.type = "button"; del.id = "sk-bg-del"; arm(del, "Scoate planul", "Sigur? Scoate", removeBg); acts.appendChild(del);
+    box.appendChild(acts);
+    if (mode === "movebg") box.appendChild(el("p", "hint", "Trage planul cu mouse-ul sau cu degetul ca să-l așezi unde trebuie; obiectele rămân pe loc."));
   }
 
   /* ── panourile laterale ── */
@@ -299,7 +406,7 @@ window.HeatSketch = (function () {
   function renderRoom() {
     const box = ui.room; box.textContent = ""; const d = doc(); if (!d) return;
     const det = el("details", "sk-room"); det.open = !!ui.roomOpen; det.addEventListener("toggle", () => { ui.roomOpen = det.open; });
-    det.appendChild(el("summary", "", "Încăperea: " + fmtM(d.room.w) + " × " + fmtM(d.room.d) + " · " + fmtArea(d.room) + (canWrite() ? " · redenumește, cote, șterge" : "")));
+    det.appendChild(el("summary", "", (d.walls === "none" ? "Foaia: " + fmtM(d.room.w) + " × " + fmtM(d.room.d) : "Încăperea: " + fmtM(d.room.w) + " × " + fmtM(d.room.d) + " · " + fmtArea(d.room)) + (canWrite() ? " · redenumește, cote, șterge" : "")));
     const g = el("div", "fgrid sk-fields");
     const n = input("sk-r-n", "text", d.name, { maxlength: 60 }); n.addEventListener("input", () => { d.name = n.value; renderCanvas(); save(cur); }); n.addEventListener("change", () => { renderTabs(); }); g.appendChild(field("Numele schiței", n));
     const w = input("sk-r-w", "number", d.room.w / 1000, { min: 1, max: 60, step: 0.01, inputmode: "decimal" }); w.addEventListener("change", () => { const v = parseFloat(String(w.value).replace(",", ".")); if (v >= 1 && v <= 60) { d.room.w = Math.round(v * 1000); fit(); renderCanvas(); renderRoom(); save(cur, true); } else w.value = d.room.w / 1000; }); g.appendChild(field("Lățime (m)", w));
@@ -307,6 +414,9 @@ window.HeatSketch = (function () {
     const sn = el("select"); sn.id = "sk-snap"; [[0, "liberă"], [10, "10 mm"], [50, "50 mm"], [100, "100 mm"], [250, "250 mm"]].forEach((o) => { const op = el("option", "", o[1]); op.value = o[0]; if (o[0] === snap) op.selected = true; sn.appendChild(op); });
     sn.addEventListener("change", () => { snap = parseInt(sn.value, 10) || 0; try { localStorage.setItem("heat-sk-snap", String(snap)); } catch (e) { /* */ } }); g.appendChild(field("Prindere la grilă", sn));
     det.appendChild(g);
+    const wl = el("label", "sk-check"); const wc = el("input"); wc.type = "checkbox"; wc.id = "sk-walls"; wc.checked = d.walls !== "none"; if (!canWrite()) wc.disabled = true;
+    wc.addEventListener("change", () => { d.walls = wc.checked ? "rect" : "none"; growSheet(d); save(cur, true); fit(); renderCanvas(); renderRoom(); });
+    wl.appendChild(wc); wl.appendChild(el("span", "", " Pereți dreptunghiulari și cote (oprește-le când pereții vin din planul de pe fundal; lățimea și adâncimea rămân mărimea foii)")); det.appendChild(wl);
     const nt = el("textarea"); nt.id = "sk-r-note"; nt.value = d.note || ""; nt.maxLength = 500; nt.placeholder = "notițe despre spațiu: de unde vin cotele, ce lipsește, întrebări pentru arhitect"; nt.rows = 2; if (!canWrite()) nt.disabled = true;
     nt.addEventListener("input", () => { d.note = nt.value; save(cur); }); const nf = el("div", "field"); nf.style.marginTop = "10px"; const nl = el("label", "", "Notițe"); nl.htmlFor = nt.id; nf.appendChild(nl); nf.appendChild(nt); det.appendChild(nf);
     if (canWrite()) {
@@ -323,7 +433,7 @@ window.HeatSketch = (function () {
     h.appendChild(el("span", "", canWrite() ? (coarse ? "Trage obiectele cu degetul. Pe telefon: „Ecran întreg”, apoi apropie cu două degete ca să vezi detaliile. " : "Trage obiectele cu mouse-ul. Ctrl + rotiță: zoom. Săgeți: mută obiectul ales, R: rotește, Delete: șterge. ") : ""));
     if (d.updatedAt) { h.appendChild(el("span", "", (dirty[cur] ? "Se salvează… · " : "Salvat · ") + "modificat de ")); h.appendChild(ctx.who(d.updatedBy)); h.appendChild(el("span", "", " · " + ctx.when(d.updatedAt))); ctx.names(); }
   }
-  function renderSide() { renderSel(); renderLib(); renderLegend(); renderRoom(); }
+  function renderSide() { renderSel(); renderLib(); renderLegend(); renderBg(); renderRoom(); }
   function renderEmpty() {
     ui.tabs.textContent = ""; ui.work.hidden = true; ui.empty.hidden = false; ui.empty.textContent = "";
     ui.empty.appendChild(el("p", "rendered empty", "Nicio schiță încă. " + (canWrite() ? "Pornește de la bucătăria din oferta de echipamente sau de la o încăpere goală." : "")));
@@ -366,8 +476,15 @@ window.HeatSketch = (function () {
     if (!ui) return; pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.size === 2 && full) { const p = Array.from(pointers.values()); const m = toMm((p[0].x + p[1].x) / 2, (p[0].y + p[1].y) / 2); pinch = { d0: Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y), v0: clone(view()), mx: m.x, my: m.y }; drag = null; return; }
     if (pointers.size > 1) return;
+    if (mode === "calib" && canWrite()) { if (calib.length < 2) { const p = toMm(e.clientX, e.clientY); calib.push({ x: Math.round(p.x), y: Math.round(p.y) }); renderCanvas(); renderBg(); } e.preventDefault(); return; }
     const g = e.target && e.target.closest ? e.target.closest("g.sk-item") : null;
     const ctm = ui.svg.getScreenCTM(); const k = ctm && ctm.a ? ctm.a : 1;
+    const dd = doc();
+    if (!g && mode === "movebg" && dd && dd.bg && canWrite()) {
+      drag = { kind: "bg", sx: e.clientX, sy: e.clientY, bx: dd.bg.x || 0, by: dd.bg.y || 0, k };
+      try { ui.svg.setPointerCapture(e.pointerId); } catch (x) { /* */ }
+      e.preventDefault(); return;
+    }
     if (g) {
       const id = g.getAttribute("data-id"); const it = itemById(id); if (!it) return;
       if (sel !== id) { sel = id; renderCanvas(); renderSel(); renderLegend(); }
@@ -391,6 +508,7 @@ window.HeatSketch = (function () {
     if (!drag) return;
     const dx = (e.clientX - drag.sx) / drag.k, dy = (e.clientY - drag.sy) / drag.k;
     if (drag.kind === "pan") { const v = view(); v.x = drag.vx - dx; v.y = drag.vy - dy; applyView(); return; }
+    if (drag.kind === "bg") { const b = doc() && doc().bg; if (!b) return; b.x = roundTo(drag.bx + dx, 10); b.y = roundTo(drag.by + dy, 10); const im = ui.svg.querySelector("image.sk-bg"); if (im) { im.setAttribute("x", b.x); im.setAttribute("y", b.y); } return; }
     const it = itemById(drag.id); const d = doc(); if (!it || !d) return;
     const nx = clampN(roundTo(drag.ox + dx, snap), -1500, d.room.w + 1500 - ew(it)), ny = clampN(roundTo(drag.oy + dy, snap), -1500, d.room.d + 1500 - ed(it));
     if (nx !== drag.nx || ny !== drag.ny) { drag.nx = nx; drag.ny = ny; drag.moved = nx !== drag.ox || ny !== drag.oy; const g = ui.svg.querySelector('g.sk-item[data-id="' + drag.id + '"]'); if (g) g.setAttribute("transform", "translate(" + nx + " " + ny + ")"); }
@@ -400,12 +518,13 @@ window.HeatSketch = (function () {
     if (!drag) return; const dr = drag; drag = null;
     try { ui.svg.releasePointerCapture(e.pointerId); } catch (x) { /* */ }
     if (dr.kind === "item") { const it = itemById(dr.id); if (it && dr.moved) { it.x = dr.nx; it.y = dr.ny; save(cur, true); } renderCanvas(); renderSel(); renderLegend(); }
+    else if (dr.kind === "bg") { const d = doc(); if (d && d.bg) { growSheet(d); save(cur, true); } renderCanvas(); renderBg(); renderRoom(); }
     else if (Math.abs(e.clientX - dr.sx) < 4 && Math.abs(e.clientY - dr.sy) < 4 && sel) { sel = null; renderCanvas(); renderSel(); renderLegend(); }
     if (pendingDraw) draw();
   }
   function onWheel(e) { if (!e.ctrlKey && !e.metaKey && !full) return; e.preventDefault(); const p = toMm(e.clientX, e.clientY); zoomBy(e.deltaY > 0 ? 1.15 : 1 / 1.15, p.x, p.y); }
   function onKey(e) {
-    if (e.key === "Escape") { if (full) toggleFull(); else if (sel) { sel = null; draw(); } return; }
+    if (e.key === "Escape") { if (mode) setMode(null); else if (full) toggleFull(); else if (sel) { sel = null; draw(); } return; }
     if (!sel || !canWrite()) return;
     const step = (e.shiftKey ? 5 : 1) * (snap || 10);
     const map = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
@@ -416,14 +535,22 @@ window.HeatSketch = (function () {
   }
   function toggleFull() {
     full = !full; ui.box.classList.toggle("full", full); document.body.classList.toggle("sk-fullscreen", full);
-    ui.svg.style.touchAction = full ? "none" : "pan-y"; ui.fullBtn.textContent = full ? "Ieși din ecranul întreg" : "Ecran întreg";
+    ui.svg.style.touchAction = (full || mode) ? "none" : "pan-y"; ui.fullBtn.textContent = full ? "Ieși din ecranul întreg" : "Ecran întreg";
     requestAnimationFrame(() => { fit(); ui.svg.focus({ preventScroll: true }); });
   }
 
   /* ── export PNG: foaia cu schița, cotele și lista numerotată ── */
-  function exportPng() {
+  async function inlineImages(c) {
+    const imgs = Array.from(c.querySelectorAll("image"));
+    for (const im of imgs) {
+      const href = im.getAttribute("href") || ""; if (!href || /^data:/.test(href)) continue;
+      try { const blob = await (await fetch(href)).blob(); const du = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(blob); }); im.setAttribute("href", du); }
+      catch (e) { im.remove(); }
+    }
+  }
+  async function exportPng() {
     const d = doc(); if (!d || !ui) return;
-    const keep = sel; sel = null; renderCanvas();
+    const keep = sel, keepMode = mode; sel = null; mode = null; renderCanvas();
     const legendH = d.items.length * 150 + 450; const b = bounds(d, legendH); const scale = Math.min(0.3, 2400 / b.w);
     const W = Math.round(b.w * scale), H = Math.round(b.h * scale);
     const c = ui.svg.cloneNode(true); c.removeAttribute("style"); c.removeAttribute("tabindex"); c.removeAttribute("class");
@@ -432,8 +559,9 @@ window.HeatSketch = (function () {
     let y = d.room.d + 850;
     c.appendChild(txt(0, y, "Obiectele de pe schiță", { "font-size": 130, "font-weight": 800, fill: RED, "font-family": FONT_D })); y += 190;
     d.items.forEach((it, i) => { c.appendChild(txt(0, y, (i + 1) + ". " + it.n + (it.m ? " · " + it.m : "") + " · " + fmtMm(it) + (it.rot % 180 ? " · rotit 90°" : "") + (it.note ? " · " + it.note : ""), { "font-size": 105, fill: INK })); y += 150; });
-    c.appendChild(txt(0, b.y + b.h - 120, "Heat · " + d.name + " · " + fmtM(d.room.w) + " × " + fmtM(d.room.d) + " · " + fmtArea(d.room) + " · " + new Date().toLocaleDateString("ro-RO"), { "font-size": 95, fill: SOFT }));
-    sel = keep; renderCanvas();
+    c.appendChild(txt(0, b.y + b.h - 120, "Heat · " + d.name + (d.walls === "none" ? "" : " · " + fmtM(d.room.w) + " × " + fmtM(d.room.d) + " · " + fmtArea(d.room)) + " · " + new Date().toLocaleDateString("ro-RO"), { "font-size": 95, fill: SOFT }));
+    sel = keep; mode = keepMode; renderCanvas();
+    await inlineImages(c);
     const xml = new XMLSerializer().serializeToString(c);
     const url = URL.createObjectURL(new Blob([xml], { type: "image/svg+xml;charset=utf-8" }));
     const img = new Image();
@@ -469,6 +597,7 @@ window.HeatSketch = (function () {
     ui.sel = el("div", "sk-panel"); ui.sel.id = "sk-sel"; side.appendChild(ui.sel);
     ui.lib = el("div", "sk-panel edit-only"); ui.lib.id = "sk-lib"; side.appendChild(ui.lib);
     ui.legend = el("div", "sk-panel"); ui.legend.id = "sk-legend"; side.appendChild(ui.legend);
+    ui.bg = el("div", "sk-panel"); ui.bg.id = "sk-bg"; side.appendChild(ui.bg);
     ui.room = el("div", "sk-panel"); ui.room.id = "sk-room"; side.appendChild(ui.room);
     ui.box.addEventListener("focusout", () => setTimeout(() => { if (pendingDraw && !drag && !(ui && ui.box.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))) draw(); }, 0));
     root.appendChild(ui.box);
@@ -493,6 +622,11 @@ window.HeatSketch = (function () {
       snap.docs.forEach((s) => { seen[s.id] = 1; if (!dirty[s.id]) docs[s.id] = s.data(); });
       Object.keys(docs).forEach((id) => { if (!seen[id] && !dirty[id]) delete docs[id]; });
       loaded = true; render(root, "ready");
+    }, (e) => { console.error(e); });
+    ctx.db.collection("sketchbg").onSnapshot((snap) => {
+      Object.keys(bgs).forEach((k) => delete bgs[k]);
+      snap.docs.forEach((s) => { const v = s.data(); if (v && v.src) bgs[s.id] = v.src; });
+      if (ui && cur && docs[cur] && !drag) { renderCanvas(); renderBg(); }
     }, (e) => { console.error(e); });
     window.addEventListener("pagehide", flushAll);
     let rs; window.addEventListener("resize", () => { clearTimeout(rs); rs = setTimeout(() => { if (ui && cur && views[cur]) sizeCanvas(views[cur]); }, 200); });

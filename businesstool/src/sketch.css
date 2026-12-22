@@ -40,6 +40,15 @@
   .sk-room .fgrid { margin-top: 10px; }
   .sk-room textarea { width: 100%; background: var(--surface); border: 2px solid var(--line); border-radius: 10px; padding: 7px 10px; font-size: 14px; resize: vertical; }
   .sk-empty .tool-actions { margin-top: 10px; }
+  .sk-file { position: relative; cursor: pointer; display: inline-block; }
+  .sk-file input[type="file"] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+  .sk-cal { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+  .sk-cal input { width: 110px; border: 2px solid var(--line); border-radius: 10px; padding: 6px 8px; background: var(--surface); font-size: 15px; }
+  .sk-cal .btn { padding: 4px 10px; font-size: 13px; }
+  .sk-check { display: flex; gap: 8px; align-items: flex-start; margin-top: 10px; font-size: 13px; line-height: 1.4; }
+  .sk-check input { margin-top: 3px; }
+  .sk-acts .btn.on { background: var(--yellow); color: var(--black); }
+  .sk-panel input[type="range"] { width: 100%; accent-color: var(--accent); }
   .sk.full { position: fixed; inset: 0; z-index: 90; background: var(--bg); overflow: auto; padding: 12px 16px calc(16px + env(safe-area-inset-bottom, 0px)); }
   .sk.full .sk-svg { height: calc(100vh - 150px); }
   @media (max-width: 899px) { .sk.full .sk-svg { height: 60vh; } }

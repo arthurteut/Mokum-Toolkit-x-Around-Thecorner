@@ -158,3 +158,30 @@ implicit 50 mm), se rotesc la 90°, se duplică, se cotează din panou; pe telef
 „Ecran întreg” permite apropierea cu două degete. „Descarcă PNG” face o imagine
 cu schița, cotele și lista numerotată a obiectelor, pentru arhitect, furnizor
 sau avize. Nu cere nimic nou în Supabase.
+
+**Planul sau releveul pe fundal.** Din panoul „Fundal: plan sau releveu” se
+încarcă o imagine (PNG/JPG; un PDF se face întâi imagine) care se vede sub
+obiecte, cu transparență reglabilă. Imaginea e redesenată în browser la cel
+mult 2000 px și ținută sub ~700 KB (PNG, altfel JPEG), ca data URL în
+`plan_docs`, coll `sketchbg`, același id ca schița; în schiță rămâne doar
+`bg: { w, h, scale, x, y, opacity, name }` (pixeli, mm/pixel, poziția în mm).
+„Calibrează scara”: două clicuri pe capetele unei cote cunoscute din plan și
+distanța reală în metri; „Mută planul” îl trage sub obiecte; bifa „Pereți
+dreptunghiulari și cote” se oprește când pereții vin din plan (lățimea și
+adâncimea devin mărimea foii). Dacă aceeași imagine (aceiași pixeli) se pune
+din nou, scara și poziția se păstrează. Realtime-ul Supabase taie rândurile
+peste 1 MB, de aceea limita.
+
+Releveul parterului din Str. Enrico Carusso (PDF din ArchiCAD, A3, scara
+1:100) e pus ca schița „Spațiul Carusso · parter”: imaginea a fost făcută cu
+`pdftoppm -r 300`, decupată la desen și redusă la 16 culori (2644 × 3322 px,
+~120 KB); la 300 dpi și 1:100 un pixel are 8,4667 mm, verificat pe cotele
+4,42 și 4,50 m. Imaginea nu e în repo (planul nu e public), e doar în baza de
+date; dacă schița se șterge, se reface din PDF cu aceiași pași și se încarcă
+din panou (scara se calibrează după cota 4,42 m de pe peretele dinspre
+stradă sau se pune direct 8,4667 mm/pixel reatașând aceeași imagine).
+
+Pentru importuri în masă există funcția Edge `import-docs` (fără JWT):
+`POST { rows: [{ coll, id, data }] }` cu antetul `x-import-secret` egal cu
+valoarea cheii `import` din `plan_secrets`; acceptă doar coll `sketches` și
+`sketchbg`. Cheia stă goală când nu e folosită (atunci funcția refuză tot).
