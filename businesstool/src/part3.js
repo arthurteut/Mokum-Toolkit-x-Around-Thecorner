@@ -372,6 +372,7 @@ function renderBlockContent(id) {
   if (b.kind === "journey") return renderJourney(c);
   if (b.kind === "org") return renderOrg(c);
   if (b.kind === "pnl") return renderPnl(c);
+  if (b.kind === "sketch") return window.HeatSketch ? window.HeatSketch.render(c, dbState) : undefined;
   if (editing.has(id)) return; // nu suprascriem un editor deschis
   c.innerHTML = "";
   if (dbState === "loading") { c.appendChild(el("p", "rendered empty", "Se încarcă…")); return; }
@@ -863,7 +864,9 @@ async function connect() {
   db = dbNs; dbState = "ready";
   if (user) { uid = await user.id(); canWrite = await user.can("data.write"); if (canWrite === false) setReadOnly("Vezi planul, dar nu îl poți modifica: cere drepturi de contribuitor."); }
   const onErr = (e) => { console.error(e); if (e && e.code === "revoked") { dbState = "none"; renderAll(); } };
-  db.collection("plan").onSnapshot((snap) => { Object.keys(blocks).forEach((k) => delete blocks[k]); snap.docs.forEach((d) => { blocks[d.id] = d.data(); }); ALL_BLOCKS.forEach((b) => { if (!["rows", "swot", "journey", "org", "pnl", "market"].includes(b.kind)) renderBlockContent(b.id); else { const sel = $("s-" + b.id); const st = (blocks[b.id] && blocks[b.id].status) || "gol"; if (sel) { sel.value = st; sel.className = "s-" + st; } } }); updateProgress(); }, onErr);
+  if (window.HeatSketch) window.HeatSketch.init({ db, uid, container: $("c-schite"), canWrite: () => canWrite !== false, toast, fail: writeFailed, who: uidSpan, names: resolveNames, when: fmtWhen,
+    log: (key, kind) => appendLogThrottled(key, "schite", kind), logNow: (kind) => appendLog("schite", kind) });
+  db.collection("plan").onSnapshot((snap) => { Object.keys(blocks).forEach((k) => delete blocks[k]); snap.docs.forEach((d) => { blocks[d.id] = d.data(); }); ALL_BLOCKS.forEach((b) => { if (!["rows", "swot", "journey", "org", "pnl", "market", "sketch"].includes(b.kind)) renderBlockContent(b.id); else { const sel = $("s-" + b.id); const st = (blocks[b.id] && blocks[b.id].status) || "gol"; if (sel) { sel.value = st; sel.className = "s-" + st; } } }); updateProgress(); }, onErr);
   db.collection("settings").onSnapshot((snap) => { Object.keys(settings).forEach((k) => delete settings[k]); snap.docs.forEach((d) => { settings[d.id] = d.data(); }); renderPyramid(); renderMeta(); renderLog(); renderMarket($("c-tam-sam-som")); renderPnl($("c-pnl")); renderRows("products", $("c-meniu"), "meniu"); const c = $("c-concurenta"); const old = c && c.querySelector(".pos-wrap"); if (old) old.replaceWith(positioningMatrix(sortedRows("competitors"))); updateProgress(); }, onErr);
   Object.keys(TOOLS).forEach((tool) => {
     rows[tool] = {};

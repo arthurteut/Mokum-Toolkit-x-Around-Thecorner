@@ -1,6 +1,6 @@
 /* Heat · plan de afaceri: service worker (aplicație pe ecranul principal + notificări push).
    Generat de build.py din src/sw.js; VERSION se schimbă la fiecare publicare a paginii. */
-const VERSION = "fd9f3f8f2a";
+const VERSION = "594bf62ef0";
 const CACHE = "heat-plan-" + VERSION;
 const PRECACHE = ["./", "./index.html", "./config.js", "./manifest.webmanifest", "./assets/app/icon-192.png", "./assets/app/badge-96.png",
   "./assets/heat/heat-logo-red.png", "./assets/heat/ht-monogram.png", "./assets/heat/favicon.png"];

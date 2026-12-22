@@ -22,7 +22,8 @@ schimbă `url` și `anonKey` din `config.js`.
    - `plan_users`: numele celor care au intrat, pentru „modificat de …”;
    - `plan_docs`: documentele planului (o colecție + un id + conținut JSON),
      cu reguli de acces: echipa citește și scrie tot, iar „De ce”-ul fiecăruia
-     e privat (coll `private`, id = utilizatorul);
+     e privat (coll `private`, id = utilizatorul); tot aici stau și schițele
+     spațiului (coll `sketches`, pasul 7), fără tabel separat;
    - `plan_visits`: vizitele fiecăruia (cât stă pe pagină, ce blocuri citește,
      câte modificări salvează); fiecare își scrie doar vizitele lui, iar
      administratorul le vede pe toate în pagină, butonul **Activitate**;
@@ -101,8 +102,10 @@ rolul fiecărui coleg. Colegul deschide pagina, scrie emailul, primește linkul
 
 `node businesstool/src/test.js <seed.json>` pornește pagina cu un client
 Supabase fals (`src/fake-supabase.js`) și verifică login-ul, drepturile,
-scrierea, actualizările live și spațiul privat. `seed.json` e exportul
-paginii Claude (`{"coll/id": document}`).
+scrierea, actualizările live, spațiul privat, panoul Activitate, aplicația și
+schițele spațiului (adăugare din bibliotecă, tragere, rotire, PNG). `seed.json`
+e un export al planului (`{"coll/id": document}`), de exemplu din Supabase:
+`select json_object_agg(coll || '/' || id, data) from plan_docs where coll <> 'private'`.
 
 ## 6. Aplicația pe telefon și notificările push
 
@@ -134,3 +137,24 @@ atc-toolkit); funcția se publică cu
 funcția: secretul de cron sau sesiunea utilizatorului). Cheile VAPID se
 generează singure la prima apelare și rămân în `plan_secrets`; nu e nimic de
 copiat manual. Ce s-a trimis se vede în pagină, în Activitate → „Trimise”.
+
+## 7. Schițele spațiului
+
+Blocul **Schița spațiului** (secțiunea 07, Operațiuni) e un editor la scară:
+încăperea cu dimensiunile ei în metri, obiectele cu cotele lor în milimetri,
+grilă de 0,5 m, cote, numerotare și listă. Codul e în `src/sketch.js` și
+`src/sketch.css` (modul de sine stătător, montat de `part3.js`); `build.py` le
+pune în pagină. Fiecare schiță e un document în `plan_docs`, coll `sketches`
+(`{ name, room: { w, d }, note, items: [{ n, m, w, d, c, x, y, rot, note }] }`,
+toate în mm), salvat la fiecare modificare și actualizat live la toți.
+
+Biblioteca de obiecte pornește cu echipamentele din oferta Heat (TRUE T-19F-HC,
+Ayr King VM101-220 și BSM-40, Henny Penny HC-5, stația de cartofi, spălătorul cu
+două cuve, masa frigorifică, chiuveta), apoi blocuri generice de bucătărie, sală
+și construcție; butonul „Bucătăria din oferta de echipamente” creează schița
+Încăperii 05 (27,4 m²) cu cele 14 obiecte așezate aproximativ ca în desenul
+furnizorului. Obiectele se trag cu mouse-ul sau cu degetul (prindere la grilă,
+implicit 50 mm), se rotesc la 90°, se duplică, se cotează din panou; pe telefon,
+„Ecran întreg” permite apropierea cu două degete. „Descarcă PNG” face o imagine
+cu schița, cotele și lista numerotată a obiectelor, pentru arhitect, furnizor
+sau avize. Nu cere nimic nou în Supabase.

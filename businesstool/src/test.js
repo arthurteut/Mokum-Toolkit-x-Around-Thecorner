@@ -64,6 +64,28 @@ const server = http.createServer((req, res) => {
   await pg.fill("#tm-email", "coleg@test.ro"); await pg.fill("#tm-name", "Coleg"); await pg.click("#team-form .btn.yellow"); await pg.waitForTimeout(300);
   console.log("team list:", await pg.locator("#team-list li").count(), "| fb:", await t("#team-fb"));
   await pg.click("#team-close");
+  // schițele spațiului: bibliotecă, tragere, rotire, tastatură, redenumire, PNG, ștergere, schiță din ofertă, actualizare de la altcineva
+  await pg.locator("#b-schite").scrollIntoViewIfNeeded(); await pg.waitForTimeout(300);
+  console.log("sketch tabs:", await cnt("#sk-tabs .sk-tab"), "| items:", await cnt("#sk-svg g.sk-item"), "| legend:", await cnt("#sk-legend li"), "| lib items:", await cnt("#sk-lib-list .sk-lib-item"), "| room:", await t("#sk-room summary"));
+  await pg.click('#sk-lib-list .sk-lib-item[data-k="true-t19"]'); await pg.waitForTimeout(400);
+  console.log("after add:", await cnt("#sk-svg g.sk-item"), "| selected:", await t("#sk-sel h4"), "| stored items:", await pg.evaluate(() => window.__fake.rows.get("sketches/s1").data.items.length));
+  const first = pg.locator("#sk-svg g.sk-item").first(); const bb = await first.boundingBox(); const id0 = await first.getAttribute("data-id");
+  await pg.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2); await pg.mouse.down(); await pg.mouse.move(bb.x + bb.width / 2 + 60, bb.y + bb.height / 2 + 40, { steps: 6 }); await pg.mouse.up(); await pg.waitForTimeout(400);
+  const itemOf = (id) => pg.evaluate((id) => { const it = window.__fake.rows.get("sketches/s1").data.items.find((i) => i.id === id); return it && { x: it.x, y: it.y, rot: it.rot, n: it.n }; }, id);
+  console.log("dragged (era 0,100):", JSON.stringify(await itemOf(id0)), "| selected now:", await t("#sk-sel h4"));
+  await pg.click("#sk-rot"); await pg.waitForTimeout(300); console.log("rotated:", JSON.stringify(await itemOf(id0)), "| pos:", (await t("#sk-sel .hint")).slice(0, 90));
+  await pg.focus("#sk-svg"); await pg.keyboard.press("ArrowRight"); await pg.waitForTimeout(900); console.log("nudged:", JSON.stringify(await itemOf(id0)));
+  await pg.fill("#sk-i-n", "Frigider test"); await pg.waitForTimeout(900);
+  console.log("renamed:", JSON.stringify(await itemOf(id0)), "| in svg:", await pg.evaluate(() => Array.from(document.querySelectorAll("#sk-svg g.sk-item text")).some((x) => x.textContent.startsWith("Frigider test"))), "| in legend:", await cnt("#sk-legend li:has-text('Frigider test')"));
+  const [dl] = await Promise.all([pg.waitForEvent("download", { timeout: 8000 }).catch((e) => ({ suggestedFilename: () => "EROARE " + e.message })), pg.click("#sk-png")]);
+  console.log("png:", dl.suggestedFilename());
+  await pg.click("#sk-del"); await pg.click("#sk-del"); await pg.waitForTimeout(300); console.log("after delete:", await cnt("#sk-svg g.sk-item"), "| stored:", await pg.evaluate(() => window.__fake.rows.get("sketches/s1").data.items.length));
+  await pg.click("#sk-tpl"); await pg.waitForTimeout(600);
+  const tplKey = await pg.evaluate(() => Array.from(window.__fake.rows.keys()).find((k) => k.startsWith("sketches/") && k !== "sketches/s1"));
+  console.log("template: tabs", await cnt("#sk-tabs .sk-tab"), "| items:", await cnt("#sk-svg g.sk-item"), "| room:", await t("#sk-room summary"), "| stored:", tplKey, await pg.evaluate((k) => window.__fake.rows.get(k).data.items.length, tplKey));
+  await pg.locator("#b-schite").screenshot({ path: path.join(HERE, "shot-sketch.png") });
+  await pg.evaluate((k) => { const r = window.__fake.rows.get(k); r.data = Object.assign({}, r.data, { name: "Bucătăria lui Alex", updatedBy: "22222222-2222-4333-8444-555555555555", updatedAt: Date.now() }); window.__fake.rows.set(k, r); window.__fake.emit("UPDATE", r); }, tplKey);
+  await pg.waitForTimeout(400); console.log("realtime sketch:", await t("#sk-tabs .sk-tab.on"), "| log entries:", await pg.evaluate(() => window.__fake.rows.get("settings/log").data.entries.filter((e) => e.block === "schite").map((e) => e.kind).join(",")));
   console.log("scrollWidth:", await pg.evaluate(() => document.documentElement.scrollWidth));
   await pg.screenshot({ path: path.join(HERE, "shot-app.png") });
   // activitate: semnalul din pagină (HB_MS scurtat în test) și panoul administratorului
@@ -103,7 +125,7 @@ const server = http.createServer((req, res) => {
   const den = await b.newPage({ viewport: { width: 1280, height: 900 } });
   await den.route(/supabase-js|supabase\.min\.js/, (r) => r.fulfill({ status: 200, contentType: "text/javascript", body: "" }));
   await den.addInitScript(init("window.__EMAIL = 'strain@test.ro';")); await den.goto(PAGE); await den.waitForTimeout(800);
-  console.log("denied: msg", await den.textContent("#login-msg"), "| logout btn visible", await den.locator("#login-logout").isVisible());
+  console.log("denied: msg", await den.textContent("#login-msg"), "| logout btn visible", await den.locator("#login-logout").isVisible(), "| sketch block:", (await den.textContent("#c-schite")).trim().slice(0, 60));
   console.log("ERRORS", errs);
   await b.close(); server.close();
 })();

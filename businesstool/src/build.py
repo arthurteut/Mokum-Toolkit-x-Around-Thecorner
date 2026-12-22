@@ -24,11 +24,12 @@ def rep(s, old, new, count=None):
 
 p1, p2, p3 = rd("part1.html"), rd("part2.js"), rd("part3.js")
 adapter, login_html, login_css, sw = rd("adapter.js"), rd("login.html"), rd("login.css"), rd("sw.js")
+sketch_js, sketch_css = rd("sketch.js"), rd("sketch.css")   # schițele la scară ale spațiului (blocul „schite”)
 
-# ── capul documentului: titlu, fonturi, stil (din part1), plus stilul de login ──
+# ── capul documentului: titlu, fonturi, stil (din part1), plus stilul de login și al schițelor ──
 head, body = p1.split("</style>", 1)
 head = rep(head, '<meta name="claude:viewport-fit-sides" content="cover">\n', "", 1)
-head = head.strip() + "\n" + login_css.rstrip() + "\n</style>"
+head = head.strip() + "\n" + login_css.rstrip() + "\n" + sketch_css.rstrip() + "\n</style>"
 
 # ── antetul: cine e conectat, activitatea și echipa (admin), ieșire ──
 body = rep(body, '      <div class="progress" role="img"',
@@ -57,7 +58,7 @@ html = ("<!doctype html>\n<html lang=\"ro\">\n<head>\n<meta charset=\"utf-8\">\n
         "<meta name=\"mobile-web-app-capable\" content=\"yes\">\n<meta name=\"apple-mobile-web-app-title\" content=\"Heat Plan\">\n<meta name=\"apple-mobile-web-app-status-bar-style\" content=\"default\">\n"
         + head + "\n</head>\n<body>\n" + body.strip() + "\n" + login_html.strip() + "\n"
         + "<script src=\"" + SUPABASE_JS + "\"></script>\n<script src=\"config.js\"></script>\n"
-        + "<script>\n" + adapter.strip() + "\n</script>\n" + p2 + p3.rstrip() + "\n</body>\n</html>\n")
+        + "<script>\n" + adapter.strip() + "\n</script>\n" + "<script>\n" + sketch_js.strip() + "\n</script>\n" + p2 + p3.rstrip() + "\n</body>\n</html>\n")
 io.open(OUT, "w", encoding="utf-8").write(html)
 print("scris", os.path.normpath(OUT), len(html), "bytes")
 
